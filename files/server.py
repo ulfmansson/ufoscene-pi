@@ -175,6 +175,35 @@ class Wifi:
             return p or {}
 
 
+class Restart:
+    """A restart of the whole Pi, asked for on the remote, on its way to wifi.py (it runs as root).
+
+    Anyone on the network can open the remote, as anyone in the room can pull the power, so it
+    needs no code from the TV; it is only held back from repeating: once every two minutes.
+    """
+
+    GAP_S = 120
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.pending = False
+        self.asked_at = -1e9
+
+    def ask(self) -> bool:
+        with self.lock:
+            now = self.clock()
+            if self.pending or now - self.asked_at < self.GAP_S:
+                return False
+            self.pending, self.asked_at = True, now
+            return True
+
+    def take(self) -> bool:
+        with self.lock:
+            p, self.pending = self.pending, False
+            return p
+
+
 class Settings:
     """What the remote set that must survive a restart: the Last.fm username and API key.
 
@@ -342,6 +371,7 @@ class Handler(BaseHTTPRequestHandler):
     hub: Hub
     settings: "Settings"
     wifi: Wifi
+    restart: Restart
     update_status: Path | None = None  # status.json from update.py (the nightly update)
     diagnostics: diag.Diagnostics
     www: Path
@@ -465,6 +495,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(self.wifi.setup or {})
         if p == "/api/wifi/pending" and self.from_this_pi():
             return self.send_json(self.wifi.take())
+        if p == "/api/restart/pending" and self.from_this_pi():
+            return self.send_json({"restart": self.restart.take()})
         if p == "/api/qr.svg":
             text = parse_qs(url.query).get("text", [remote_urls()["mdns"]])[0][:200]
             return self.send_bytes(qr_svg(text), "image/svg+xml")
@@ -507,6 +539,13 @@ class Handler(BaseHTTPRequestHandler):
             if cmd == "audio":
                 set_default_input(arg)
             self.hub.publish({"cmd": cmd, "arg": arg})
+            return self.send_json({"ok": True})
+        if p == "/api/restart":
+            # wifi.py restarts the Pi: without it (it reports to the Wi-Fi state) nobody would
+            if self.wifi.public() is None:
+                return self.send_json({"error": "This Pi can't restart itself: pull the power for ten seconds."}, HTTPStatus.CONFLICT)
+            if not self.restart.ask():
+                return self.send_json({"error": "The Pi is already restarting."}, HTTPStatus.TOO_MANY_REQUESTS)
             return self.send_json({"ok": True})
         if p == "/api/wifi/code":
             if not (self.wifi.public() or {}).get("available"):
@@ -610,6 +649,7 @@ def main():
     Handler.settings = Settings(Path(a.state) / "settings.json", built_in)
     Handler.hub = Hub()
     Handler.wifi = Wifi()
+    Handler.restart = Restart()
     Handler.update_status = Path(a.update_status)
     Handler.diagnostics = diag.Diagnostics()
     Handler.www = Path(a.www)

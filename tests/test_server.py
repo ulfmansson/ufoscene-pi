@@ -77,6 +77,7 @@ class ServerTest(unittest.TestCase):
         server.Handler.hub = server.Hub()
         self.clock = [1000.0]
         server.Handler.wifi = server.Wifi(clock=lambda: self.clock[0])
+        server.Handler.restart = server.Restart(clock=lambda: self.clock[0])
         server.Handler.settings = server.Settings(Path(self.tmp.name) / "settings.json")
         server.Handler.diagnostics = server.diag.Diagnostics({"pi": lambda: {"model": "Raspberry Pi 5"}})
 
@@ -243,6 +244,30 @@ class ServerTest(unittest.TestCase):
     def code(self):
         self.assertEqual(request("POST", "/api/wifi/code")[0], 200)
         return json.loads(request("GET", "/api/wifi/code", client=self.PI)[2])["code"]
+
+    # ---------------------------------------------------------------- restart
+
+    def test_restart_needs_the_helper(self):
+        self.assertEqual(request("POST", "/api/restart")[0], 409)
+        self.assertEqual(json.loads(request("GET", "/api/restart/pending", client=self.PI)[2]), {"restart": False})
+
+    def test_restart_from_the_remote_once(self):
+        self.wifi_status()
+        self.assertEqual(request("POST", "/api/restart")[0], 200)
+        self.assertEqual(request("POST", "/api/restart")[0], 429)  # already on its way
+        # wifi.py takes it, once
+        self.assertEqual(json.loads(request("GET", "/api/restart/pending", client=self.PI)[2]), {"restart": True})
+        self.assertEqual(json.loads(request("GET", "/api/restart/pending", client=self.PI)[2]), {"restart": False})
+        self.clock[0] += 60
+        self.assertEqual(request("POST", "/api/restart")[0], 429)  # at most once every two minutes
+        self.clock[0] += 61
+        self.assertEqual(request("POST", "/api/restart")[0], 200)
+
+    def test_restart_helper_endpoint_only_from_the_pi(self):
+        self.wifi_status()
+        self.assertEqual(request("POST", "/api/restart")[0], 200)
+        self.assertEqual(request("GET", "/api/restart/pending")[0], 404)
+        self.assertTrue(server.Handler.restart.pending)
 
     def test_wifi_needs_the_helper(self):
         self.assertIsNone(json.loads(request("GET", "/api/state")[2])["wifi"])

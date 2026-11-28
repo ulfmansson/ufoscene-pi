@@ -356,6 +356,7 @@ const FIX_FOR = {
 // buttons that do something on the Pi (a remote command) or open a page.
 
 const cmd = (label, c, arg) => ({ label, cmd: c, arg });
+const restart = { label: 'Restart the Pi', restart: true };
 const link = (label, href) => ({ label, href });
 
 const PROBLEMS = [
@@ -387,9 +388,11 @@ const PROBLEMS = [
       },
       {
         title: 'Restart the Pi with the TV on',
-        body: `<p>Turn the TV on and switch it to the Pi's input first. Then pull the Pi's power for ten seconds and put it back.</p>
+        body: `<p>Turn the TV on and switch it to the Pi's input first. Then press <b>Restart the Pi</b>,
+          or pull the Pi's power for ten seconds and put it back.</p>
           <p>A Pi that started with the TV off sometimes picks a resolution the TV can't show.</p>`,
         checks: ['hdmi'],
+        actions: [restart],
       },
     ],
   },
@@ -405,8 +408,9 @@ const PROBLEMS = [
       {
         title: 'Does the sound go to the TV?',
         body: `<p>It should say <b>The TV (HDMI)</b> below. If the Pi started before the TV was on, it may have picked the headphone jack instead.</p>
-          <p>Fix: turn the TV on, then restart the Pi (pull the power for ten seconds).</p>`,
+          <p>Fix: turn the TV on, then press <b>Restart the Pi</b> (or pull the power for ten seconds).</p>`,
         checks: ['sound', 'output', 'hdmi'],
+        actions: [restart],
       },
       {
         title: 'Is there music to play?',
@@ -434,8 +438,9 @@ const PROBLEMS = [
       },
       {
         title: 'Is the AirPlay speaker running?',
-        body: `<p>All three lines should be green. If one is red, restart the Pi (pull the power for ten seconds).</p>`,
+        body: `<p>All three lines should be green. If one is red, press <b>Restart the Pi</b> (or pull the power for ten seconds).</p>`,
         checks: ['airplay', 'apListen', 'avahi'],
+        actions: [restart],
       },
       {
         title: 'Look in the right place',
@@ -756,7 +761,7 @@ function renderStep(problem, n) {
     } else {
       const b = document.createElement('button');
       b.textContent = a.label;
-      b.addEventListener('click', () => send(b, a.cmd, a.arg));
+      b.addEventListener('click', () => (a.restart ? restartPi(b) : send(b, a.cmd, a.arg)));
       actions.append(b);
     }
   }
@@ -846,6 +851,7 @@ async function copyReport(msgEl) {
 }
 
 $('copy').addEventListener('click', () => copyReport($('copied')));
+$('restart').addEventListener('click', () => restartPi($('restart')));
 $('stuck-copy').addEventListener('click', () => copyReport($('stuck-copied')));
 $('show-report').addEventListener('click', () => {
   const ta = $('report');
@@ -881,6 +887,57 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 
+// ------------------------------------------------------------------ restart
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let restarting = false;
+
+async function up() {
+  try {
+    return (await fetch('/healthz', { cache: 'no-store' })).ok;
+  } catch {
+    return false;
+  }
+}
+
+// Restart the whole Pi (wifi.py does it, as root), then wait for it to come back.
+async function restartPi(button) {
+  if (restarting || !confirm('Restart the Pi? The demos and the music stop for a minute or two.')) return;
+  const was = button.textContent;
+  try {
+    const r = await fetch('/api/restart', { method: 'POST' });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+  } catch (e) {
+    button.textContent = `${was}: failed (${e.message})`;
+    setTimeout(() => (button.textContent = was), 4000);
+    return;
+  }
+  restarting = true;
+  button.disabled = true;
+  status('Restarting the Pi…', 'warn');
+  // first it goes away (within half a minute), then it comes back (a Pi 2 or 3 takes a few minutes)
+  let gone = false;
+  for (let i = 0; i < 15 && !gone; i++) {
+    await sleep(2000);
+    gone = !(await up());
+  }
+  if (!gone) {
+    status("The Pi didn't restart. Pull its power for ten seconds and put it back.", 'bad');
+  } else {
+    let back = false;
+    for (let i = 0; i < 100 && !back; i++) {
+      await sleep(3000);
+      status(`Restarting the Pi… ${(i + 1) * 3} s`, 'warn');
+      back = await up();
+    }
+    if (back) status('The Pi is back.', 'ok');
+    else status('The Pi has not come back after five minutes. Pull its power for ten seconds.', 'bad');
+  }
+  restarting = false;
+  button.disabled = false;
+  if (!gone || document.visibilityState === 'visible') refresh();
+}
+
 // ------------------------------------------------------------------ data
 
 function status(text, cls = '') {
@@ -889,6 +946,7 @@ function status(text, cls = '') {
 }
 
 async function refresh() {
+  if (restarting) return; // the restart shows its own progress
   try {
     const r = await fetch('/api/diag', { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);

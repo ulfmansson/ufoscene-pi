@@ -10,6 +10,8 @@
   Every five minutes with no phone on it, it tries the known networks again: a router that was
   only restarting brings the Pi back by itself.
 * With a network cable plugged in, it never opens the setup network.
+* Restarts the whole Pi when the remote asks (Restart the Pi on /diag): it is the one part
+  that runs as root.
 
 It talks only to server.py on the Pi itself. The new network's password goes to nmcli as an
 argument, so other local users could see it in the process list for that moment: on this
@@ -289,20 +291,33 @@ def http(method: str, path: str, body: dict | None = None) -> dict:
         return {}
 
 
+def restart_if_asked(run=subprocess.run) -> bool:
+    """Restart the Pi when the remote asked for it (server.py holds the request until this takes it)."""
+    if not http("GET", "/api/restart/pending").get("restart"):
+        return False
+    run(["systemctl", "reboot"], check=False)
+    return True
+
+
 def main():
     def report(status: dict):
         http("POST", "/api/wifi/status", status)
 
     if not shutil.which("nmcli"):
-        # no NetworkManager (an older Raspberry Pi OS): nothing to do but say so
+        # no NetworkManager (an older Raspberry Pi OS): nothing to do but say so, and restart on request
+        last = -1e9
         while True:
-            report({"available": False, "state": "offline", "ssid": "", "cable": False, "networks": [], "last": None, "setup": None})
-            time.sleep(60)
+            if time.monotonic() - last >= 60:
+                report({"available": False, "state": "offline", "ssid": "", "cable": False, "networks": [], "last": None, "setup": None})
+                last = time.monotonic()
+            restart_if_asked()
+            time.sleep(2)
 
     nm = Nmcli()
     keeper = Keeper(nm, report)
     next_tick = 0.0
     while True:
+        restart_if_asked()
         req = http("GET", "/api/wifi/pending")
         if req.get("ssid"):
             keeper.change(req.get("ssid"), req.get("psk"))
