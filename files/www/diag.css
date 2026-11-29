@@ -67,3 +67,4 @@ textarea {
   width: 100%; margin-top: 10px; font: .75rem/1.4 ui-monospace, monospace; color: #ddd; background: #001;
   border: 2px solid #446; border-radius: 10px; padding: 8px;
 }
+.status.warn { color: var(--warn); }

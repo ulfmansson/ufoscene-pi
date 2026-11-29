@@ -281,5 +281,26 @@ class WifiTest(unittest.TestCase):
         self.assertEqual((self.reports[-1]["available"], self.reports[-1]["state"]), (False, "cable"))
 
 
+
+class RestartTest(unittest.TestCase):
+    def setUp(self):
+        self.http, self.ran = wifi.http, []
+        self.addCleanup(setattr, wifi, "http", self.http)
+
+    def run_(self, cmd, check):
+        self.ran.append(cmd)
+
+    def test_restarts_when_the_remote_asked(self):
+        wifi.http = lambda method, path, body=None: {"restart": True} if path == "/api/restart/pending" else {}
+        self.assertTrue(wifi.restart_if_asked(self.run_))
+        self.assertEqual(self.ran, [["systemctl", "reboot"]])
+
+    def test_nothing_without_a_request_or_a_server(self):
+        for answer in ({"restart": False}, {}):
+            wifi.http = lambda method, path, body=None, a=answer: a
+            self.assertFalse(wifi.restart_if_asked(self.run_))
+        self.assertEqual(self.ran, [])
+
+
 if __name__ == "__main__":
     unittest.main()
