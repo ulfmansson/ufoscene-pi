@@ -126,7 +126,7 @@ async function refresh() {
     else status(s.demo ? `Connected · demo ${s.demo}` : 'Connected', 'ok');
     for (const b of document.querySelectorAll('[data-audio]')) b.setAttribute('aria-checked', String(b.dataset.audio === s.audio));
     const bt = s.bluetooth;
-    $('phone-hint').hidden = s.audio !== 'phone';
+    $('phone-hint').hidden = s.audio !== 'phone' && Date.now() - phoneAsked > PHONE_HINT_MS;
     $('bt-row').hidden = !bt?.available;
     $('bt-hint').hidden = !bt?.available;
     $('bt-none').hidden = !bt || bt.available;
@@ -183,9 +183,13 @@ async function showPlaylists() {
   if (!box.childElementCount) box.textContent = 'No playlists in this version.';
 }
 
-// Play a Spotify playlist or album with this phone as the player, and switch the Pi to the phone.
+// Play a Spotify playlist or album with this phone as the player, and show how to send it to the Pi.
 // Logged in to Spotify control: start it right here. Otherwise the link opens the Spotify app:
 // a link the user tapped (e) opens by itself, anything else (a secret demo number) is opened here.
+// The Pi keeps its own music until the phone's sound arrives: the TV switches to the phone by
+// itself when a phone starts playing to UFOSCENE (nowplaying), so nothing goes quiet before then.
+let phoneAsked = 0; // when the user last started music on this phone: the hint stays up a while
+const PHONE_HINT_MS = 3 * 60 * 1000;
 async function playOnPhone(title, link, e) {
   if (spotify.connected()) {
     e?.preventDefault();
@@ -202,12 +206,7 @@ async function playOnPhone(title, link, e) {
     if (w) w.opener = null;
     else location.href = link;
   }
-  fetch('/api/cmd', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ cmd: 'audio', arg: 'phone' }),
-    keepalive: true,
-  }).catch(() => {});
+  phoneAsked = Date.now();
   $('phone-hint').hidden = false;
 }
 

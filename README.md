@@ -142,7 +142,8 @@ an API key built in; otherwise paste your own
 ([last.fm/api/account/create](https://www.last.fm/api/account/create), free).
 
 **Playlists**: the remote lists ufoscene's playlists. Tapping one opens it in Spotify on the
-phone and switches the Pi to the phone; press play and pick UFOSCENE.
+phone; press play and pick UFOSCENE. The Pi keeps playing its own music until the phone's sound
+arrives, then switches to the phone by itself.
 
 **Spotify control (optional, Premium)**: with your own Spotify app (a Client ID from
 [developer.spotify.com](https://developer.spotify.com/dashboard), redirect URI
