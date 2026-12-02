@@ -169,6 +169,9 @@ Every five minutes with no phone on it, the Pi tries its old Wi-Fi again, so a r
 only restarting brings it back by itself. With a network cable plugged in, it never opens the
 setup network. Needs NetworkManager (Raspberry Pi OS Bookworm and later).
 
+Wi-Fi power saving is off (`files/networkmanager/ufoscene-wifi-powersave.conf`): with it on,
+AirPlay stutters and the remote is slow to answer.
+
 ## How it works
 
 | Part | Where |

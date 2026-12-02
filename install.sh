@@ -145,10 +145,12 @@ if [[ -f /etc/bluetooth/main.conf ]]; then
   grep -q '^Class = 0x000414' /etc/bluetooth/main.conf || sed -i '/^\[General\]/a Class = 0x000414' /etc/bluetooth/main.conf
 fi
 
-# the Wi-Fi setup network sends phones to the remote
+# the Wi-Fi setup network sends phones to the remote, and Wi-Fi power saving is off
+# (it makes AirPlay stutter and the remote slow)
 if [[ -d /etc/NetworkManager ]]; then
-  mkdir -p /etc/NetworkManager/dnsmasq-shared.d
+  mkdir -p /etc/NetworkManager/dnsmasq-shared.d /etc/NetworkManager/conf.d
   cp "$PREFIX/networkmanager/ufoscene-setup.conf" /etc/NetworkManager/dnsmasq-shared.d/ufoscene-setup.conf
+  cp "$PREFIX/networkmanager/ufoscene-wifi-powersave.conf" /etc/NetworkManager/conf.d/ufoscene-wifi-powersave.conf
 fi
 
 # sound through HDMI (the TV) before the headphone jack, at full volume
@@ -202,6 +204,11 @@ if [[ $IMAGE -eq 1 ]]; then
 else
   systemctl daemon-reload
   systemctl reload dbus.service >/dev/null 2>&1 || true
+  # NetworkManager reads its power-saving setting when a network connects: switch it off on the
+  # current one now, without reconnecting (which would cut off an install over SSH)
+  for dev in $(iw dev 2>/dev/null | awk '$1 == "Interface" { print $2 }'); do
+    iw dev "$dev" set power_save off >/dev/null 2>&1 || true
+  done
   systemctl restart bluetooth.service >/dev/null 2>&1 || true
   systemctl restart ufoscene-server.service
   systemctl restart ufoscene-phone.service ufoscene-airplay.service ufoscene-wifi.service
