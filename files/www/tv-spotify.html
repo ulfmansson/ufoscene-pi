@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ufoscene · Spotify</title>
+<!-- The TV's own Spotify login (served at /ufo/spotify-login and /ufo/callback, see server.py) -->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 28px/1.4 system-ui, sans-serif; }
+  body { display: grid; place-items: center; text-align: center; }
+  h1 { font-size: 48px; letter-spacing: 4px; margin: 0 0 16px; }
+  p { margin: 8px 40px; }
+  .small { font-size: 20px; opacity: 0.7; }
+</style>
+<script type="module" src="/static/tv-spotify.js"></script>
+</head>
+<body>
+<main>
+  <h1>SPOTIFY</h1>
+  <p id="msg">Opening the Spotify login…</p>
+  <p class="small">To go back without logging in, press Alt + ← on the TV's keyboard.</p>
+</main>
+</body>
+</html>

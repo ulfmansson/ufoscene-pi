@@ -32,7 +32,13 @@
     <button data-show="concert" title="Half an hour of live concert on a pixel stage. Again ends it">🎸 Concert</button>
     <button data-show="ukraine" title="Ukraine's three Eurovision winners, 10 minutes on a pixel stage. Again ends it">🇺🇦 Ukraine</button>
   </section>
+  <section class="row" aria-label="More concerts">
+    <button data-show="kite" title="Kite's homecoming concert in the Dalhalla quarry, 87 minutes, as long as the record Live At Dalhalla. Again ends it">🪁 Kite</button>
+    <button data-show="party" title="Svensk fest: an hour of Swedish 80s and 90s party hits on the pixel stage. Again ends it">🇸🇪 Svensk fest</button>
+    <button data-show="unplugged" title="Nirvana's MTV Unplugged in New York, 54 minutes, as long as the record. Again ends it">🕯️ Unplugged</button>
+  </section>
   <p class="hint" id="show-msg" hidden></p>
+  <a class="help" id="show-open" href="https://open.spotify.com/" target="_blank" rel="noopener" hidden>▶ Open Spotify</a>
 
   <form id="jump" class="row" novalidate>
     <label for="demo-no">Demo #</label>
@@ -97,6 +103,25 @@
     </form>
     <p class="hint">The login happens in this phone's browser, and the tokens stay on this phone.</p>
   </details>
+  <div id="sp-tv" hidden>
+    <h3>Spotify on the TV</h3>
+    <p class="hint" id="sp-tv-state"></p>
+    <section class="row">
+      <button id="sp-tv-login">Log in on the TV</button>
+      <button id="sp-tv-logout" hidden>Log out the TV</button>
+    </section>
+    <details>
+      <summary>What it does, and how</summary>
+      <p class="hint">Logged in, the TV starts each show's songs itself, also a show started with a keyboard
+        on the Pi. They play on the Spotify app that is open, such as this phone's, playing to UFOSCENE.</p>
+      <ol class="hint">
+        <li>In your Spotify app at developer.spotify.com, add a second <b>Redirect URI</b>: <code>http://127.0.0.1/ufo/callback</code></li>
+        <li>Press <b>Log in on the TV</b>, and log in with a keyboard on the Pi. Alt + ← goes back without logging in.</li>
+      </ol>
+      <p class="hint">This login stays on the Pi: anyone who can use the Pi or its keyboard can then play and
+        skip music on that Spotify account. <b>Log out the TV</b> ends it.</p>
+    </details>
+  </div>
 
   <h2>Song names</h2>
   <p class="hint" id="lfm-state"></p>

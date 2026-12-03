@@ -137,6 +137,8 @@ async function refresh() {
       spShow();
       spRefresh();
     }
+    tvSpotify = !!s.spotify?.tv;
+    spTvShow();
     const lf = s.lastfm || {};
     $('lfm-state').textContent = lf.user && lf.key ? `From Last.fm: ${lf.user} ✓` : lf.user ? 'Last.fm needs an API key.' : '';
     $('lfm-key-row').hidden = !!lf.built_in_key;
@@ -146,6 +148,7 @@ async function refresh() {
     const via = np?.source === 'airplay' ? 'AirPlay' : 'Bluetooth';
     $('nowplaying').textContent = np && (np.artist || np.title) ? `♪ ${np.artist} — ${np.title} · ${via}${np.playing ? '' : ' (paused)'}` : '';
     showWifi(s.wifi, s.urls);
+    followShow(s);
     $('fps').textContent = s.fps == null ? '' : `Pi speed: ${Math.round(s.fps)} frames per second${s.fps < 25 ? ' — too slow for smooth demos' : ''}`;
   } catch {
     status('Looking for the Pi…', 'bad');
@@ -211,6 +214,25 @@ async function playOnPhone(title, link, e) {
 }
 
 // ------------------------------------------------------------ Spotify control (optional)
+
+// ufoscene on the TV logged in to Spotify itself (tv-spotify.js): then the TV starts the shows'
+// songs, also for a show started with a keyboard on the Pi, and this phone leaves them alone.
+let tvSpotify = false;
+function spTvShow() {
+  $('sp-tv').hidden = !clientId;
+  $('sp-tv-state').textContent = tvSpotify ? 'The TV is logged in to Spotify ✓ It starts the shows\' songs.' : 'The TV is not logged in to Spotify.';
+  $('sp-tv-login').hidden = tvSpotify;
+  $('sp-tv-logout').hidden = !tvSpotify;
+}
+$('sp-tv-login').addEventListener('click', () => {
+  send('tv-spotify', 'login');
+  spMsg('The Spotify login is on the TV now: log in there with the Pi\'s keyboard.');
+});
+$('sp-tv-logout').addEventListener('click', () => {
+  send('tv-spotify', 'logout');
+  tvSpotify = false;
+  spTvShow();
+});
 
 // null until the Pi's first state: then even "no Client ID" ('') counts as news, so spShow runs
 // and the setup box appears. Starting at '' left the whole section hidden on a Pi without one.
@@ -281,34 +303,71 @@ setInterval(spRefresh, 5000);
 
 // ------------------------------------------------------------ the shows
 
-// 🎸 Concert and 🇺🇦 Ukraine start a show on the TV's pixel stage; the same button again ends it.
-// Logged in to Spotify control, this phone also starts the show's setlist (ufoscene's
-// playlists/*.txt) in order, as ufoscene.net does with C and U, and the Pi listens to the phone.
+// 🎸 Concert, 🇺🇦 Ukraine, 🪁 Kite, 🇸🇪 Svensk fest and 🕯️ Unplugged start a show on the TV's pixel
+// stage; the same button again ends it. Logged in to Spotify control, this phone also starts the
+// show's setlist (ufoscene's playlists/*.txt) in order, as ufoscene.net does with C, U, K, S and
+// A, and the Pi listens to the phone.
 // Every new song brings the next act. Ending a show leaves the music alone.
 const SHOWS = {
   concert: { setlist: '/ufo/playlists/concert.txt', name: 'The concert' },
   ukraine: { setlist: '/ufo/playlists/ukraine.txt', name: 'Ukraine at Eurovision' },
+  kite: { setlist: '/ufo/playlists/kite-dalhalla.txt', name: 'Kite at Dalhalla' },
+  party: { setlist: '/ufo/playlists/party.txt', name: 'Svensk fest' },
+  unplugged: { setlist: '/ufo/playlists/unplugged.txt', name: 'MTV Unplugged' },
 };
-function showMsg(text, bad = false) {
+function showMsg(text, bad = false, open = '') {
   $('show-msg').hidden = !text;
   $('show-msg').textContent = text;
   $('show-msg').className = `hint ${bad ? 'bad' : ''}`;
+  $('show-open').hidden = !open;
+  if (open) $('show-open').href = open;
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+let startedHere = { show: null, at: 0 }; // the show this remote's button last started
 async function startShow(show) {
   let s = {};
   try {
     s = await (await fetch('/api/state', { cache: 'no-store' })).json();
   } catch {}
-  const withMusic = s.show !== show && !!clientId && spotify.connected();
-  if (!withMusic) showMsg('');
+  const tvMusic = s.show !== show && !!s.spotify?.tv;
+  const withMusic = s.show !== show && !tvMusic && !!clientId && spotify.connected();
+  showMsg(tvMusic ? `${SHOWS[show].name}: the TV starts the songs on Spotify.` : '');
+  startedHere = { show, at: Date.now() };
   if (withMusic && s.audio !== 'phone') {
     await send('audio', 'phone');
     await wait(1500); // the TV starts ufoscene again for the new source; the show comes after
   }
   send(show);
   if (withMusic) playSetlist(show);
+}
+
+// A show started on the TV itself, with a keyboard on the Pi: unless the TV is logged in to
+// Spotify itself, this phone starts the setlist, as if the show's button had been pressed here. Only for
+// a show that began in the last minute (seen while this page was open, or just after it came
+// back), so a remote opened in the middle of a show does not start its music from the top.
+const FOLLOW_S = 60;
+let seenShow; // undefined until the first state
+async function followShow(s) {
+  const show = s.show || null;
+  const first = seenShow === undefined;
+  if (show === seenShow) return;
+  seenShow = show;
+  if (first || !show || !SHOWS[show] || !(s.show_age < FOLLOW_S)) return;
+  if (startedHere.show === show && Date.now() - startedHere.at < 20000) return; // this remote's own
+  if (s.spotify?.tv || !clientId || !spotify.connected()) return;
+  startedHere = { show, at: Date.now() };
+  if (s.audio !== 'phone') {
+    // the TV starts ufoscene again for the new source; the show should carry on, but if it did
+    // not, start it once more (sending it while it runs would end it)
+    await send('audio', 'phone');
+    await wait(2500);
+    try {
+      const now = await (await fetch('/api/state', { cache: 'no-store' })).json();
+      if (now.show !== show) send(show);
+    } catch {}
+  }
+  playSetlist(show);
 }
 
 async function playSetlist(show) {
@@ -320,13 +379,45 @@ async function playSetlist(show) {
     const songs = spotify.setlistSongs(await r.text());
     const uris = (await Promise.all(songs.map((l) => spotify.findTrack(l).catch(() => '')))).filter(Boolean);
     if (!uris.length) throw new Error('Spotify found none of its songs.');
-    await spotify.playInOrder(uris);
-    showMsg(`${name}: ${uris.length} songs on Spotify, in order. Send the sound to UFOSCENE and enjoy the show!`);
-    setTimeout(spRefresh, 1500);
+    await playSongs(show, uris);
   } catch (e) {
     showMsg(`${name}: ${e.message}`, true);
   }
 }
+
+// Spotify only takes songs from here while its app is open on some device. Playing to the Pi
+// over Bluetooth, the app on this phone often counts as closed once it is in the background,
+// so Spotify says there is no device. Then the remote offers Open Spotify, and when this page
+// is back in front the songs start by themselves on the app that just opened.
+let setlistWaiting = null; // { show, uris } that found no Spotify app to play on
+async function playSongs(show, uris) {
+  const { name } = SHOWS[show];
+  try {
+    await spotify.playInOrder(uris);
+  } catch (e) {
+    if (e.reason !== 'NO_ACTIVE_DEVICE') throw e;
+    setlistWaiting = { show, uris };
+    showMsg(`${name}: Spotify is not open on this phone. Tap Open Spotify, then come back here: the songs start by themselves.`, false, spotify.openLink(uris[0]));
+    return;
+  }
+  setlistWaiting = null;
+  showMsg(`${name}: ${uris.length} songs on Spotify, in order. Send the sound to UFOSCENE and enjoy the show!`);
+  setTimeout(spRefresh, 1500);
+}
+async function setlistBack() {
+  const w = setlistWaiting;
+  if (!w || document.visibilityState !== 'visible') return;
+  setlistWaiting = null; // focus and visibilitychange both come: one try
+  showMsg(`${SHOWS[w.show].name}: starting the songs on Spotify…`);
+  await wait(800); // Spotify takes a moment to list the app that just opened
+  try {
+    await playSongs(w.show, w.uris);
+  } catch (e) {
+    showMsg(`${SHOWS[w.show].name}: ${e.message}`, true);
+  }
+}
+document.addEventListener('visibilitychange', setlistBack);
+window.addEventListener('focus', setlistBack);
 for (const b of document.querySelectorAll('[data-show]')) b.addEventListener('click', () => startShow(b.dataset.show));
 
 showPlaylists();

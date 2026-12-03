@@ -224,6 +224,12 @@ export function setlistSongs(text) {
     .filter((l) => l && !l.startsWith('#'));
 }
 
+/** The open.spotify.com page of a spotify:track:… (or album, playlist) URI; the Spotify app opens it. */
+export function openLink(uri) {
+  const m = /^spotify:(track|album|playlist):([A-Za-z0-9]{22})$/.exec(String(uri));
+  return m ? `https://open.spotify.com/${m[1]}/${m[2]}` : 'https://open.spotify.com/';
+}
+
 /** spotify:track:… for a line that holds a track link or URI, else ''. */
 export function trackUri(line) {
   const id = /track[/:]([A-Za-z0-9]{22})/.exec(String(line))?.[1];
