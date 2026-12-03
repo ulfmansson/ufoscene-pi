@@ -114,7 +114,7 @@ The first start on a Pi 2 takes a minute or two before the demo and the music be
 | ◀ ⟳ ▶ | previous, random and next demo |
 | Next part | next part of the current demo |
 | ⏮ Song / Song ⏭ | previous or next radio station |
-| 🎸 Concert · 🇺🇦 Ukraine | ufoscene's 30-minute pixel concert or 10-minute Ukraine at Eurovision show (keys C and U); pressed again it ends. With Spotify control (below) the phone also plays the show's setlist in order. The Ukraine show puts the flag and ukraine.ufoscene.net (with a QR code) in a corner of the TV. Needs a bundle with ufoscene's shows in it |
+| 🎸 Concert · 🇺🇦 Ukraine · 🪁 Kite · 🇸🇪 Svensk fest · 🕯️ Unplugged | ufoscene's shows on its pixel stage: the 30-minute concert, the 10-minute Ukraine at Eurovision, Kite at Dalhalla (87 minutes), Svensk fest (an hour of Swedish 80s and 90s hits) and MTV Unplugged (54 minutes), keys C, U, K, S and A; pressed again it ends. With Spotify control (below) the phone also plays the show's setlist in order. The Ukraine show puts the flag and ukraine.ufoscene.net (with a QR code) in a corner of the TV. Needs a bundle with ufoscene's shows in it |
 | Demo # | jump to a demo (1–100) |
 | Radio · Phone · Mic / line in | where the music comes from |
 | Pair Bluetooth | lets a new phone connect over Bluetooth for two minutes |
@@ -148,12 +148,22 @@ arrives, then switches to the phone by itself.
 **Spotify control (optional, Premium)**: with your own Spotify app (a Client ID from
 [developer.spotify.com](https://developer.spotify.com/dashboard), redirect URI
 `https://pi.ufoscene.net/spotify`), the remote shows what plays, skips songs and starts the
-playlists without leaving the page. 🎸 Concert and 🇺🇦 Ukraine then start their setlists (the
-Queen concert, Ukraine's three Eurovision winners) in order on the phone, and switch the Pi to the
+playlists without leaving the page. The show buttons then start their setlists (the
+Queen concert, Ukraine's three Eurovision winners, Kite and Nirvana's records, the Swedish party
+hits) in order on the phone, and switch the Pi to the
 phone; send the sound to UFOSCENE as usual. The login runs in the phone's browser and the tokens stay on
 the phone; the Pi only keeps the Client ID. See [`docs/spotify-bounce/`](docs/spotify-bounce/)
 for the redirect page. Off until you set it up. (Up to 0.1 the Pi was a Spotify Connect speaker, but
 Spotify no longer lets [librespot](https://github.com/librespot-org/librespot/issues/1649) play.)
+
+**Spotify on the TV (optional)**: a show started with a keyboard on the Pi has no phone to start
+its songs. Under **Spotify on the TV** on the remote, add `http://127.0.0.1/ufo/callback` as a
+second redirect URI of the same Spotify app, press **Log in on the TV**, and log in with the Pi's
+keyboard (Alt + ← goes back without logging in). ufoscene on the TV then starts every show's
+setlist itself, on the Spotify app that is open (the phone playing to UFOSCENE), and the remote
+leaves the shows' songs to it. Unlike the phone's login, this one stays on the Pi, in the TV
+browser's storage: anyone who can use the Pi, its keyboard or its SD card can play and skip music
+on that account. **Log out the TV** ends it, and so does a new or removed Client ID.
 
 **Wi-Fi**: under **Wi-Fi** on the remote, give the Pi a new network name and password. Press
 **Show code on TV** and type the six digits the TV shows: anyone on your network can open the

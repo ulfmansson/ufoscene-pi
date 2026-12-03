@@ -124,5 +124,25 @@ print(JSON.stringify({ found, calls: calls.filter((c) => !c.includes('/search'))
         ])
 
 
+    def test_no_spotify_app_open_says_so_and_links_the_first_song(self):
+        r = run_module("""
+const kv = { 'ufopi.spotify.access': 't', 'ufopi.spotify.expires': String(Date.now() + 1e6), 'ufopi.spotify.refresh': 'r' };
+globalThis.localStorage = { getItem: (k) => kv[k] ?? null, setItem: (k, v) => (kv[k] = v), removeItem: (k) => delete kv[k] };
+const res = (status, body) => ({ status, ok: status < 300, json: async () => body });
+// the phone's Spotify app in the background: no active device, and none listed
+globalThis.fetch = async (url) => new URL(url).pathname.endsWith('/devices')
+  ? res(200, { devices: [] })
+  : res(404, { error: { reason: 'NO_ACTIVE_DEVICE', message: 'no' } });
+const sp = await import('@WWW@/spotify.js');
+let reason = '';
+try { await sp.playInOrder(['spotify:track:7ouMYWpwJ422jRcDASZB7P']); } catch (e) { reason = e.reason; }
+print(JSON.stringify({ reason, link: sp.openLink('spotify:track:7ouMYWpwJ422jRcDASZB7P'), junk: sp.openLink('nope') }));
+""")
+        # the remote then offers Open Spotify with this link, and plays again on its way back
+        self.assertEqual(r["reason"], "NO_ACTIVE_DEVICE")
+        self.assertEqual(r["link"], "https://open.spotify.com/track/7ouMYWpwJ422jRcDASZB7P")
+        self.assertEqual(r["junk"], "https://open.spotify.com/")
+
+
 if __name__ == "__main__":
     unittest.main()

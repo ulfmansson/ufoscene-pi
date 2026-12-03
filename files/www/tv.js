@@ -35,6 +35,14 @@ async function applyLastfm() {
   return '';
 }
 const lastfmOn = () => localStorage.getItem('ufo.songs') === 'lastfm';
+// ufoscene's own Spotify login on the TV (tv-spotify.js; same origin, so the same storage). With it
+// ufoscene starts a show's setlist itself, and names the songs it sees on Spotify.
+const SPOTIFY_TOKENS = ['access', 'refresh', 'expires'].map((k) => `ufo.spotify.${k}`);
+const spotifyOn = () => !!localStorage.getItem('ufo.spotify.refresh');
+function spotifyLogout() {
+  SPOTIFY_TOKENS.forEach((k) => localStorage.removeItem(k));
+  report({ spotify: false });
+}
 applyLastfm().then(() => (frame.src = '/ufo/'));
 
 function say(text, ms = 3000) {
@@ -113,22 +121,47 @@ setInterval(() => {
     fpsBox.textContent = `${lastFps.toFixed(0)} fps`;
     fpsBox.className = lastFps >= MIN_FPS ? '' : lastFps >= MIN_FPS * 0.8 ? 'slow' : 'bad';
   }
-  report({ fps: lastFps, demo: currentDemo(), show: currentShow() });
+  report({ fps: lastFps, demo: currentDemo(), show: currentShow(), spotify: spotifyOn() });
 }, 5000);
 
-// The show on the stage ('concert' or 'ukraine'), or null: the one this page last started, for
-// as long as ufoscene says a show still runs. The remote starts a show's music only on a new show.
+// The show on the stage (a key of SHOW_KEYS), or null, for as long as ufoscene says a show
+// still runs. Started from the remote, this page knows which; started with a keyboard on the Pi
+// (a key, or the button in ufoscene's panel), it tells by the time left, since every show has a
+// length of its own. The remote starts a show's music only on a new show.
+const SHOW_SECONDS = { concert: 1800, ukraine: 600, kite: 5230, party: 3600, unplugged: 3230 };
 let show = null;
+let lastLeft = 0;
+/** The show that just began with `left` seconds to go, or null (ufoscene's hidden shows). */
+const showByLength = (left) => Object.keys(SHOW_SECONDS).find((k) => SHOW_SECONDS[k] >= left && SHOW_SECONDS[k] - left < 30) || null;
 function currentShow() {
   const u = ufo();
   try {
-    return show && u?.ex && u.ex.ufo_concert_left(u.demo) > 0 ? show : null;
+    const left = u?.ex ? u.ex.ufo_concert_left(u.demo) : 0;
+    if (!(left > 0)) {
+      show = null;
+      lastLeft = 0;
+      return null;
+    }
+    // a show that just began (the time left went up): one this page did not start, unless it
+    // already named it
+    if (left > lastLeft + 5 && !(show && SHOW_SECONDS[show] - left < 30)) show = showByLength(left);
+    lastLeft = left;
+    return show;
   } catch {
     return null; // a bundle older than the shows
   }
 }
-// the flag and ukraine.ufoscene.net in a corner for as long as the Ukraine show runs
-setInterval(() => ($('ukraine-help').hidden = currentShow() !== 'ukraine'), 1000);
+// the flag and ukraine.ufoscene.net in a corner for as long as the Ukraine show runs; and a show
+// that begins or ends is told to the Pi at once, so the remote can start its music
+let reported = null;
+setInterval(() => {
+  const now = currentShow();
+  $('ukraine-help').hidden = now !== 'ukraine';
+  if (now !== reported) {
+    reported = now;
+    report({ show: now });
+  }
+}, 1000);
 
 function currentDemo() {
   const u = ufo();
@@ -156,18 +189,19 @@ const KEYS = {
   tv: 't',
   panel: 'p',
   start: 'Enter',
-  // the shows; pressed again they end. A ufoscene bundle older than the shows ignores the keys.
-  concert: 'c',
-  ukraine: 'u',
 };
+// ufoscene's shows and their keys; pressed again they end. A ufoscene bundle older than a show
+// ignores its key.
+const SHOW_KEYS = { concert: 'c', ukraine: 'u', kite: 'k', party: 's', unplugged: 'a' };
+Object.assign(KEYS, SHOW_KEYS);
 
 function handle({ cmd, arg }) {
   if (KEYS[cmd]) {
     if (cmd === 'song-next' && !running()) key('Enter'); // Space on the panel would only start
-    else if (cmd === 'concert' || cmd === 'ukraine') {
+    else if (Object.hasOwn(SHOW_KEYS, cmd)) {
       show = currentShow() === cmd ? null : cmd; // the same show again ends it
       key(KEYS[cmd]);
-      setTimeout(() => report({ show: currentShow() }), 300);
+      setTimeout(() => report({ show: (reported = currentShow()) }), 300);
     } else key(KEYS[cmd]);
     return;
   }
@@ -196,8 +230,9 @@ function handle({ cmd, arg }) {
       // a phone plays to the Pi (Bluetooth or AirPlay): switch to it, and tell the demo the song
       const song = `${arg?.artist || ''}\u0000${arg?.title || ''}`;
       if (arg?.playing && localStorage.getItem('ufopi.audio') !== 'phone') setAudio('phone');
-      // with Last.fm on, ufoscene gets the songs from there: two sources would fight over the demo
-      if ((arg?.artist || arg?.title) && song !== lastSong && !lastfmOn()) {
+      // with Last.fm or Spotify on, ufoscene gets the songs from there: two sources would fight
+      // over the demo, and in a show every song named twice would move it on two acts
+      if ((arg?.artist || arg?.title) && song !== lastSong && !lastfmOn() && !spotifyOn()) {
         lastSong = song;
         // after a switch ufoscene restarts its sound; give it a moment before the new song
         setTimeout(() => {
@@ -225,6 +260,29 @@ function handle({ cmd, arg }) {
       break;
     case 'reload':
       location.reload();
+      break;
+    case 'tv-spotify':
+      if (arg === 'login') {
+        say('Opening the Spotify login…', 10000);
+        setTimeout(() => location.assign('/ufo/spotify-login'), 800);
+      } else {
+        spotifyLogout();
+        frame.contentWindow?.location.reload(); // ufoscene reads its login when it starts
+        say('Logged out of Spotify on the TV', 4000);
+      }
+      break;
+    case 'spotify-app':
+      // a new Spotify app (or none) on the remote: the TV's login belonged to the old one
+      fetch('/api/state', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((s) => {
+          const id = s.spotify?.client_id || '';
+          if (spotifyOn() && id !== localStorage.getItem('ufo.spotify.client')) {
+            spotifyLogout();
+            frame.contentWindow?.location.reload();
+          }
+        })
+        .catch(() => {});
       break;
     case 'wifi-code':
       wifiCode();
@@ -319,3 +377,10 @@ function listen() {
 
 listen();
 showConnect();
+// back from the Spotify login (tv-spotify.js): what came of it
+const said = localStorage.getItem('ufopi.say');
+if (said) {
+  localStorage.removeItem('ufopi.say');
+  say(said, 8000);
+}
+report({ spotify: spotifyOn() });

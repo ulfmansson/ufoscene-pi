@@ -43,10 +43,10 @@ mimetypes.add_type("image/svg+xml", ".svg")
 COMMANDS = {
     "start", "next", "prev", "random", "scene", "song-next", "song-prev", "hud", "tv",
     "panel", "demo", "audio", "overlay", "selftest", "reload", "pair", "lastfm",
-    "spotify-app", "concert", "ukraine",
+    "spotify-app", "tv-spotify", "concert", "ukraine", "kite", "party", "unplugged",
 }
-# ufoscene's two shows on its pixel stage (keys C and U on the TV page)
-SHOWS = {"concert", "ukraine"}
+# ufoscene's shows on its pixel stage (keys C, U, K, S and A on the TV page)
+SHOWS = {"concert", "ukraine", "kite", "party", "unplugged"}
 # phone: whatever a phone plays to the Pi over Bluetooth or AirPlay
 AUDIO_SOURCES = {"radio", "mic", "phone"}
 PHONE_SOURCES = {"bluetooth", "airplay"}
@@ -271,7 +271,8 @@ class Hub:
             "fps": None,
             "audio": "radio",
             "demo": None,
-            "show": None,  # "concert" or "ukraine" while one runs on the TV
+            "show": None,  # one of SHOWS while it runs on the TV
+            "show_since": None,  # when that show began (time.time()), for show_age
             "nowplaying": None,  # {"source", "artist", "title", "playing"}
             "bluetooth": None,  # {"available", "pairing", "device"} from phone.py
             "tv_seen": None,
@@ -304,6 +305,9 @@ class Hub:
         with self.lock:
             s = dict(self.state)
             s["tv_connected"] = len(self.listeners) > 0
+        # how long the show has run, in seconds by the Pi's clock: the phone's clock may differ
+        since = s.pop("show_since", None)
+        s["show_age"] = round(time.time() - since, 1) if s.get("show") and since else None
         return s
 
 
@@ -466,6 +470,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(self.www, "diag.html")
         if p.startswith("/static/"):
             return self.send_file(self.www, p[len("/static/"):])
+        # The TV's own Spotify login (tv-spotify.js): it sits beside ufoscene, under /ufo/, so the
+        # tokens land where ufoscene reads them and Spotify comes back to the address ufoscene
+        # would register, http://127.0.0.1/ufo/callback. Only for the TV: a phone's login comes
+        # back to 127.0.0.1, which on a phone is the phone itself.
+        if p in ("/ufo/spotify-login", "/ufo/callback"):
+            if not self.from_this_pi():
+                return self.send_error(HTTPStatus.NOT_FOUND)
+            return self.send_file(self.www, "tv-spotify.html")
         if p == "/ufo" or p.startswith("/ufo/"):
             if p == "/ufo":
                 self.send_response(HTTPStatus.MOVED_PERMANENTLY)
@@ -476,8 +488,9 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/state":
             lf = self.settings.lastfm()
             lastfm = {"user": lf["user"], "key": bool(lf["key"]), "built_in_key": bool(self.settings.built_in_key)}
-            # a Spotify Client ID is public (it names the app); the phones keep their own tokens
-            spotify = {"client_id": self.settings.spotify_client_id()}
+            # a Spotify Client ID is public (it names the app); the phones keep their own tokens, and
+            # the TV its own, on the Pi: only whether it is logged in is told
+            spotify = {"client_id": self.settings.spotify_client_id(), "tv": bool(self.hub.snapshot().get("tv_spotify"))}
             return self.send_json({**self.hub.snapshot(), "urls": remote_urls(), "lastfm": lastfm, "spotify": spotify,
                                    "wifi": self.wifi.public(), "update": self.update_state()})
         if p == "/api/diag":
@@ -536,6 +549,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "a Spotify Client ID is 32 letters and digits"}, HTTPStatus.BAD_REQUEST)
                 self.settings.set_spotify_client_id(cid)
                 arg = None
+            if cmd == "tv-spotify" and arg not in ("login", "logout"):
+                return self.send_json({"error": "tv-spotify is login or logout"}, HTTPStatus.BAD_REQUEST)
             if cmd == "audio":
                 set_default_input(arg)
             self.hub.publish({"cmd": cmd, "arg": arg})
@@ -572,10 +587,15 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/state" and self.from_this_pi():
             body = self.read_json()
             allowed = {k: body[k] for k in ("fps", "audio", "demo") if k in body}
+            # ufoscene on the TV is logged in to Spotify: it starts the shows' setlists itself
+            if "spotify" in body:
+                allowed["tv_spotify"] = body["spotify"] is True
             # the show on the TV's stage, if any: the remote starts the music only for a new one
             if "show" in body:
                 show = body["show"]
                 allowed["show"] = show if isinstance(show, str) and show in SHOWS else None
+                if allowed["show"] != self.hub.snapshot().get("show"):
+                    allowed["show_since"] = time.time() if allowed["show"] else None
             self.hub.update(tv_seen=time.time(), **allowed)
             return self.send_json({"ok": True})
         if p == "/api/nowplaying" and self.from_this_pi():

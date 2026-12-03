@@ -5,6 +5,7 @@ Run:  python3 -m unittest discover -s tests -v
 
 import io
 import json
+import time
 import os
 import sys
 import tempfile
@@ -144,6 +145,30 @@ class ServerTest(unittest.TestCase):
             self.assertIsNone(show(), junk)
         request("POST", "/api/state", {"show": None}, client=pi)
         self.assertIsNone(show())
+        # every show the remote has a button for; ufoscene's easter-egg shows are not among them
+        for name in ["kite", "party", "unplugged"]:
+            request("POST", "/api/state", {"show": name}, client=pi)
+            self.assertEqual(show(), name)
+        request("POST", "/api/state", {"show": "pianobasso"}, client=pi)
+        self.assertIsNone(show())
+
+    def test_the_state_says_how_long_the_show_has_run(self):
+        # the remote starts the music of a show begun on the TV only while it is new
+        pi = "127.0.0.1"
+        state = lambda: json.loads(request("GET", "/api/state")[2])
+        request("POST", "/api/state", {"show": None}, client=pi)
+        self.assertIsNone(state()["show_age"])
+        self.assertNotIn("show_since", state())
+        request("POST", "/api/state", {"show": "kite"}, client=pi)
+        first = state()["show_age"]
+        self.assertTrue(0 <= first < 5, first)
+        time.sleep(0.3)
+        request("POST", "/api/state", {"show": "kite", "fps": 30}, client=pi)  # the same show: still running
+        self.assertGreaterEqual(state()["show_age"], first + 0.2)
+        request("POST", "/api/state", {"show": "party"}, client=pi)  # a new one starts the count again
+        self.assertLess(state()["show_age"], 0.3)
+        request("POST", "/api/state", {"show": None}, client=pi)
+        self.assertIsNone(state()["show_age"])
 
     def test_nowplaying_keeps_the_track_on_pause(self):
         q = server.Handler.hub.subscribe()
@@ -193,11 +218,38 @@ class ServerTest(unittest.TestCase):
     def test_spotify_client_id(self):
         cid = "abcdef0123456789abcdef0123456789"
         self.assertEqual(request("POST", "/api/cmd", {"cmd": "spotify-app", "arg": {"client_id": cid.upper()}})[0], 200)
-        self.assertEqual(json.loads(request("GET", "/api/state")[2])["spotify"], {"client_id": cid})
+        self.assertEqual(json.loads(request("GET", "/api/state")[2])["spotify"], {"client_id": cid, "tv": False})
         for arg in [None, "x", {"client_id": "short"}]:
             self.assertEqual(request("POST", "/api/cmd", {"cmd": "spotify-app", "arg": arg})[0], 400, arg)
         request("POST", "/api/cmd", {"cmd": "spotify-app", "arg": {"client_id": ""}})
-        self.assertEqual(json.loads(request("GET", "/api/state")[2])["spotify"], {"client_id": ""})
+        self.assertEqual(json.loads(request("GET", "/api/state")[2])["spotify"], {"client_id": "", "tv": False})
+
+    def test_the_tv_logs_in_to_spotify_itself(self):
+        pi = "127.0.0.1"
+        # the login page, at both addresses Spotify uses, only for the TV on the Pi itself
+        for path in ["/ufo/spotify-login", "/ufo/callback", "/ufo/callback?code=x&state=y"]:
+            status, headers, body = request("GET", path, client=pi)
+            self.assertEqual(status, 200, path)
+            self.assertTrue(headers["Content-Type"].startswith("text/html"))
+            self.assertIn(b"/static/tv-spotify.js", body)
+            self.assertEqual(request("GET", path)[0], 404, path)  # a phone's login comes back to itself
+        self.assertEqual(request("GET", "/static/tv-spotify.js")[0], 200)
+        # the remote asks the TV to log in or out; nothing else
+        q = server.Handler.hub.subscribe()
+        for arg in ["login", "logout"]:
+            self.assertEqual(request("POST", "/api/cmd", {"cmd": "tv-spotify", "arg": arg})[0], 200)
+            self.assertEqual(q.get_nowait(), {"cmd": "tv-spotify", "arg": arg})
+        for arg in [None, "token", {"login": True}]:
+            self.assertEqual(request("POST", "/api/cmd", {"cmd": "tv-spotify", "arg": arg})[0], 400, arg)
+        # the TV tells whether it is logged in (never its tokens); only the TV may say so
+        state = lambda: json.loads(request("GET", "/api/state")[2])["spotify"]["tv"]
+        self.assertFalse(state())
+        request("POST", "/api/state", {"spotify": True}, client=pi)
+        self.assertTrue(state())
+        request("POST", "/api/state", {"spotify": "yes"}, client=pi)
+        self.assertFalse(state())
+        request("POST", "/api/state", {"spotify": True})  # from a phone: refused
+        self.assertFalse(state())
 
     def test_diagnostics(self):
         key = "0123456789abcdef0123456789abcdef"
