@@ -4,7 +4,8 @@
 #
 #   sudo image/build.sh <arm64|armhf> <ufoscene-pi-bundle.tar.gz> <out.img.xz>
 #
-# arm64 builds natively on an arm64 machine; armhf needs qemu-user-static with binfmt.
+# arm64 builds natively on an arm64 machine; armhf runs natively where the CPU has 32-bit Arm,
+# else through qemu-arm from qemu-user-static (registered below when needed).
 set -euo pipefail
 
 ARCH=$1
@@ -59,6 +60,26 @@ fi
 cp -L /etc/resolv.conf "$M/etc/resolv.conf"
 printf '#!/bin/sh\nexit 101\n' > "$M/usr/sbin/policy-rc.d"
 chmod +x "$M/usr/sbin/policy-rc.d"
+
+# An arm64 host runs armhf programs itself only if its CPU still has 32-bit Arm (AArch32), and
+# qemu-user-static does not register qemu-arm on arm64 because of that. GitHub's ubuntu-24.04-arm
+# runners are a mix: on one without AArch32 the chroot fails with "Exec format error" (exit 126),
+# so there armhf goes through qemu-arm, registered here by hand (magic and mask as in qemu's
+# scripts/qemu-binfmt-conf.sh; F loads the interpreter now, so the chroot needs no copy of it).
+if ! chroot "$M" /bin/true 2>/dev/null; then
+  [[ "$ARCH" == armhf ]] || { echo "the $ARCH image's programs do not run on this machine" >&2; exit 1; }
+  echo "==> This CPU cannot run 32-bit Arm itself: running armhf through qemu-arm"
+  QEMU_ARM=$(command -v qemu-arm-static) || { echo "armhf needs qemu-user-static" >&2; exit 1; }
+  BINFMT=/proc/sys/fs/binfmt_misc
+  mountpoint -q "$BINFMT" || mount -t binfmt_misc binfmt_misc "$BINFMT"
+  if [[ -e "$BINFMT/qemu-arm" ]]; then
+    echo 1 > "$BINFMT/qemu-arm"
+  else
+    printf '%s' ':qemu-arm:M::\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x28\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:'"$QEMU_ARM"':F' \
+      > "$BINFMT/register"
+  fi
+  chroot "$M" /bin/true
+fi
 
 echo "==> Installing ufoscene in the image"
 mkdir -p "$M/tmp/ufoscene"
