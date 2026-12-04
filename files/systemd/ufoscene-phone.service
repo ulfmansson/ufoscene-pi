@@ -6,6 +6,10 @@ Wants=bluetooth.service
 [Service]
 User=@USER@
 Environment=XDG_RUNTIME_DIR=/run/user/@KUID@
+# A new Raspberry Pi OS image can start with Bluetooth soft-blocked (rfkill): then the adapter
+# cannot be powered and the Pi never shows up. Unblock it as root ("+") before the helper runs;
+# "-": a Pi without Bluetooth or without rfkill carries on.
+ExecStartPre=-+/usr/sbin/rfkill unblock bluetooth
 ExecStart=/usr/bin/python3 @PREFIX@/phone.py
 Restart=always
 RestartSec=5

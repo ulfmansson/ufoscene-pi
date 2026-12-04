@@ -325,6 +325,24 @@ def screen_facts() -> dict:
     return {"hdmi": ports}
 
 
+def radio_facts(root: str | Path = "/sys/class/rfkill") -> dict:
+    """Which radios rfkill has switched off: {"bluetooth": {"soft": bool, "hard": bool}, "wlan": …}.
+
+    A new Raspberry Pi OS image can start with Bluetooth soft-blocked; then BlueZ cannot power
+    the adapter and phones never see the Pi. With several devices of one kind (an adapter
+    and a dongle), one blocked counts as blocked. No rfkill here: {}.
+    """
+    out: dict = {}
+    for dev in sorted(Path(root).glob("rfkill*")):
+        kind = (read(dev / "type") or "").strip()
+        if kind not in ("bluetooth", "wlan"):
+            continue
+        r = out.setdefault(kind, {"soft": False, "hard": False})
+        r["soft"] = r["soft"] or (read(dev / "soft") or "").strip() == "1"
+        r["hard"] = r["hard"] or (read(dev / "hard") or "").strip() == "1"
+    return out
+
+
 def bundle_version(prefix: str = "/opt/ufoscene") -> str | None:
     v = read(Path(prefix) / "VERSION")
     return v.strip()[:40] if v else None
@@ -337,6 +355,7 @@ COLLECTORS = {
     "airplay": airplay_facts,
     "audio": audio_facts,
     "screen": screen_facts,
+    "radios": radio_facts,
 }
 
 

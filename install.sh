@@ -73,7 +73,7 @@ apt-cache show chromium >/dev/null 2>&1 || CHROMIUM=chromium-browser
 apt-get install -y -qq --no-install-recommends \
   cage \
   pipewire pipewire-pulse wireplumber pulseaudio-utils libspa-0.2-bluetooth rtkit \
-  bluez python3-dbus python3-gi shairport-sync \
+  bluez rfkill python3-dbus python3-gi shairport-sync \
   python3 python3-qrcode avahi-daemon libnss-mdns iw \
   fonts-dejavu-core curl ca-certificates
 apt-get install -y -qq --no-install-recommends "$CHROMIUM"

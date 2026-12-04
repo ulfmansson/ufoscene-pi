@@ -188,8 +188,13 @@ class ServerTest(unittest.TestCase):
         q = server.Handler.hub.subscribe()
         request("POST", "/api/bluetooth", {"available": True, "pairing": True, "device": "Pixel 9", "x": 1}, client="127.0.0.1")
         s = json.loads(request("GET", "/api/state")[2])
-        self.assertEqual(s["bluetooth"], {"available": True, "pairing": True, "device": "Pixel 9"})
+        # no "powered" (a phone.py from before it): unknown, not off
+        self.assertEqual(s["bluetooth"], {"available": True, "powered": None, "pairing": True, "device": "Pixel 9"})
         self.assertEqual(q.get_nowait(), {"cmd": "bluetooth", "arg": s["bluetooth"]})
+        # the radio is off (rfkill): the remote and the diag page say so
+        request("POST", "/api/bluetooth", {"available": True, "powered": False, "pairing": True}, client="127.0.0.1")
+        s = json.loads(request("GET", "/api/state")[2])
+        self.assertIs(s["bluetooth"]["powered"], False)
 
     def test_lastfm_username_and_key(self):
         q = server.Handler.hub.subscribe()

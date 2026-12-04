@@ -130,8 +130,11 @@ async function refresh() {
     $('bt-row').hidden = !bt?.available;
     $('bt-hint').hidden = !bt?.available;
     $('bt-none').hidden = !bt || bt.available;
-    $('pair').textContent = bt?.pairing ? 'Pairing… pick UFOSCENE on your phone' : bt?.device ? `Bluetooth: ${bt.device} · Pair another` : 'Pair Bluetooth';
-    $('pair').disabled = !!bt?.pairing;
+    // powered: false = the radio is off (rfkill), so pairing would show nothing; null = not reported
+    const btOff = bt?.powered === false;
+    $('pair').textContent = btOff ? 'Bluetooth is off on the Pi · Try again'
+      : bt?.pairing ? 'Pairing… pick UFOSCENE on your phone' : bt?.device ? `Bluetooth: ${bt.device} · Pair another` : 'Pair Bluetooth';
+    $('pair').disabled = !!bt?.pairing && !btOff;
     if ((s.spotify?.client_id || '') !== clientId) {
       clientId = s.spotify?.client_id || '';
       spShow();
