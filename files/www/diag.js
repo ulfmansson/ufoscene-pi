@@ -297,6 +297,10 @@ const CHECKS = {
       const b = d.bluetooth;
       if (!b) return ['unknown', 'Not reported yet'];
       if (!b.available) return ['warn', 'No Bluetooth on this Pi (a Pi 2 needs a USB adapter)'];
+      const r = d.radios?.bluetooth;
+      if (r?.hard) return ['bad', 'Switched off by a hardware switch (rfkill hard block)'];
+      if (r?.soft) return ['bad', 'Switched off (rfkill soft block): phones cannot see the Pi. Restart the Pi, or over SSH: sudo rfkill unblock bluetooth'];
+      if (b.powered === false) return ['bad', 'The Bluetooth radio is off: phones cannot see the Pi. Restart the Pi'];
       if (b.pairing) return ['ok', 'Pairing is open: pick UFOSCENE on the phone'];
       return ['ok', b.device ? `Ready · last phone: ${b.device}` : 'Ready'];
     },
@@ -494,8 +498,10 @@ const PROBLEMS = [
     steps: [
       {
         title: 'Does this Pi have Bluetooth?',
-        body: `<p>A Pi 3, 4 and 5 have it built in. A Pi 2 needs a USB Bluetooth adapter.</p>`,
+        body: `<p>A Pi 3, 4 and 5 have it built in. A Pi 2 needs a USB Bluetooth adapter.
+          If it says <b>switched off</b>, restart the Pi: the phone speaker helper switches Bluetooth back on when it starts.</p>`,
         checks: ['bt', 'btService', 'phoneService'],
+        actions: [restart],
       },
       {
         title: 'Open pairing',

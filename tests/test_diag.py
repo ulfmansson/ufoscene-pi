@@ -4,6 +4,7 @@ Run:  python3 -m unittest discover -s tests -v
 """
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -85,6 +86,32 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(diag.parse_os_release('ID=debian\nPRETTY_NAME="Debian GNU/Linux 13 (trixie)"\n'), "Debian GNU/Linux 13 (trixie)")
         self.assertEqual(diag.parse_meminfo("MemTotal:  3884000 kB\nMemAvailable: 2048000 kB\n"), {"total_mb": 3792, "available_mb": 2000})
         self.assertIsNone(diag.parse_meminfo(""))
+
+
+class RadioTest(unittest.TestCase):
+    def sysfs(self, devices):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name, (kind, soft, hard) in devices.items():
+            d = Path(tmp.name) / name
+            d.mkdir()
+            (d / "type").write_text(kind + "\n")
+            (d / "soft").write_text(f"{soft}\n")
+            (d / "hard").write_text(f"{hard}\n")
+        return tmp.name
+
+    def test_a_soft_blocked_bluetooth(self):
+        # what a new Pi 4 image showed: Bluetooth soft-blocked, Wi-Fi on
+        root = self.sysfs({"rfkill0": ("bluetooth", 1, 0), "rfkill1": ("wlan", 0, 0)})
+        self.assertEqual(diag.radio_facts(root), {"bluetooth": {"soft": True, "hard": False},
+                                                  "wlan": {"soft": False, "hard": False}})
+
+    def test_one_blocked_device_of_a_kind_counts(self):
+        root = self.sysfs({"rfkill0": ("bluetooth", 0, 0), "rfkill2": ("bluetooth", 0, 1), "rfkill3": ("nfc", 1, 0)})
+        self.assertEqual(diag.radio_facts(root), {"bluetooth": {"soft": False, "hard": True}})
+
+    def test_no_rfkill(self):
+        self.assertEqual(diag.radio_facts("/no/such/rfkill"), {})
 
 
 class DiagnosticsTest(unittest.TestCase):

@@ -197,7 +197,7 @@ def bluetooth_main():
         return False
 
     adapter = dbus.Interface(bus.get_object(BLUEZ, adapter_path), PROPS)
-    state = {"pairing_until": 0.0, "device": None}
+    state = {"pairing_until": 0.0, "device": None, "power_error": None}
 
     def set_adapter(**kv):
         for k, v in kv.items():
@@ -209,8 +209,34 @@ def bluetooth_main():
     def pairing() -> bool:
         return time.time() < state["pairing_until"]
 
+    def powered() -> bool:
+        try:
+            return bool(adapter.Get("org.bluez.Adapter1", "Powered"))
+        except dbus.DBusException:
+            return False
+
     def report():
-        post("/api/bluetooth", {"available": True, "pairing": pairing(), "device": state["device"]})
+        post("/api/bluetooth", {"available": True, "powered": powered(), "pairing": pairing(),
+                                "device": state["device"]})
+        return True  # keep the GLib timer
+
+    def keep_powered():
+        """Power the adapter on, and again whenever it is off: rfkill may still have blocked it at
+        start, or something blocks it later. Logs changes only, not every try."""
+        if powered():
+            return True
+        try:
+            adapter.Set("org.bluez.Adapter1", "Powered", dbus.Boolean(True))
+        except dbus.DBusException as e:
+            msg = e.get_dbus_message()
+            if msg != state["power_error"]:
+                state["power_error"] = msg
+                log(f"bluetooth: cannot power on ({msg}); is it blocked? rfkill list bluetooth")
+                report()
+            return True
+        state["power_error"] = None
+        log("bluetooth: powered on")
+        report()
         return True  # keep the GLib timer
 
     class Rejected(dbus.DBusException):
@@ -281,8 +307,9 @@ def bluetooth_main():
     manager.RegisterAgent(agent_path, "NoInputNoOutput")
     manager.RequestDefaultAgent(agent_path)
 
-    set_adapter(Powered=dbus.Boolean(True), Alias=dbus.String(NAME),
-                Discoverable=dbus.Boolean(False), Pairable=dbus.Boolean(False))
+    set_adapter(Alias=dbus.String(NAME))
+    keep_powered()
+    set_adapter(Discoverable=dbus.Boolean(False), Pairable=dbus.Boolean(False))
 
     def end_pairing():
         if not pairing():
@@ -292,6 +319,7 @@ def bluetooth_main():
 
     def start_pairing():
         state["pairing_until"] = time.time() + PAIR_SECONDS
+        keep_powered()  # a pairing window on a powered-off adapter shows nothing to the phone
         set_adapter(DiscoverableTimeout=dbus.UInt32(PAIR_SECONDS), PairableTimeout=dbus.UInt32(PAIR_SECONDS),
                     Pairable=dbus.Boolean(True), Discoverable=dbus.Boolean(True))
         log("bluetooth: pairing open")
@@ -335,6 +363,7 @@ def bluetooth_main():
     threading.Thread(target=command_loop, args=(lambda: GLib.idle_add(start_pairing),), daemon=True).start()
     report()
     GLib.timeout_add_seconds(30, report)  # the server forgets on restart
+    GLib.timeout_add_seconds(5, keep_powered)
     log(f"bluetooth: ready as {NAME} on {adapter_path}")
     GLib.MainLoop().run()
     return True

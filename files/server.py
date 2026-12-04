@@ -601,6 +601,8 @@ class Handler(BaseHTTPRequestHandler):
             body = self.read_json()
             bt = {
                 "available": bool(body.get("available")),
+                # None from a phone.py older than this field: unknown, not off
+                "powered": None if body.get("powered") is None else bool(body.get("powered")),
                 "pairing": bool(body.get("pairing")),
                 "device": str(body.get("device") or "")[:100] or None,
             }
